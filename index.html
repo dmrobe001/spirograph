@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Spirograph</title>
+<meta name="description" content="Roll toothed gears around a frame to draw looping curves, then colour them in.">
+<meta name="theme-color" content="#20304d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <button id="drawings" class="text">Drawings</button>
+  <button id="install" class="text" hidden>Install app</button>
+  <span class="grow"></span>
+  <button id="undo" aria-label="Undo" title="Undo"><svg viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/></svg></button>
+  <button id="redo" aria-label="Redo" title="Redo"><svg viewBox="0 0 24 24"><path d="m15 5 5 5-5 5M20 10H10a5 5 0 0 0 0 10h3"/></svg></button>
+  <button id="save" aria-label="Save image" title="Save image"><svg viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg></button>
+</header>
+
+<main>
+  <canvas id="stage" aria-label="Drawing area"></canvas>
+  <button id="fit" aria-label="Fit to screen" title="Fit to screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  <div id="toast" role="status"></div>
+</main>
+
+<section id="panel">
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-mode="draw">Draw</button>
+    <button role="tab" data-mode="paint">Finger paint</button>
+    <button role="tab" data-mode="fill">Symmetry fill</button>
+  </nav>
+
+  <div data-for="draw">
+    <div class="row actions">
+      <button id="pen" role="switch" class="pill">Pen down</button>
+      <button id="auto" class="pill">Roll a full cycle</button>
+      <span class="group" title="Move the gear along without rolling it">
+        <button id="back" aria-label="Move gear back one tooth">−</button><span>tooth</span><button id="ahead" aria-label="Move gear ahead one tooth">+</button>
+      </span>
+    </div>
+    <div class="sub" role="tablist">
+      <button role="tab" data-sub="gear">Gear</button>
+      <button role="tab" data-sub="frame">Frame</button>
+      <button role="tab" data-sub="ink">Ink</button>
+    </div>
+    <div data-sub-for="gear">
+      <div class="row">
+        <span class="label">Hole</span>
+        <button id="holeOut" class="step" aria-label="Hole nearer the rim">‹</button>
+        <span id="holeName"></span>
+        <button id="holeIn" class="step" aria-label="Hole nearer the middle">›</button>
+        <span class="hint">or tap one on the gear</span>
+      </div>
+      <div id="gears" class="strip"></div>
+    </div>
+    <div data-sub-for="frame">
+      <div class="row">
+        <span class="label">Roll</span>
+        <button class="pill" data-side="0">Inside</button>
+        <button class="pill" data-side="1">Outside</button>
+      </div>
+      <div id="frames" class="strip"></div>
+    </div>
+    <div data-sub-for="ink">
+      <div class="row"><label for="width">Line</label><input id="width" type="range" min="0.06" max="0.5" step="0.02"></div>
+      <div class="row"><label for="grip">Grip</label><input id="grip" type="range" min="0" max="8" step="0.5"><span class="hint">low grip slips easily</span></div>
+      <div id="inks" class="swatches"></div>
+    </div>
+  </div>
+
+  <div data-for="paint">
+    <div class="row"><label for="brush">Brush</label><input id="brush" type="range" min="0.2" max="6" step="0.1"></div>
+  </div>
+  <div data-for="fill">
+    <div class="row">
+      <label for="order">Turn</label><select id="order"></select>
+      <button id="clear" class="pill">Deselect all</button>
+    </div>
+    <p id="fillHint" class="hint"></p>
+  </div>
+  <div data-for="paint fill"><div id="colors" class="swatches"></div></div>
+</section>
+
+<dialog id="gallery" aria-labelledby="galleryTitle">
+  <div class="row"><h2 id="galleryTitle">Drawings</h2><span class="grow"></span>
+    <button id="new" class="pill strong">New drawing</button><button id="closeGallery" class="pill">Close</button></div>
+  <ul id="galleryList"></ul>
+</dialog>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
