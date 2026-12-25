@@ -22,6 +22,8 @@ When adding a file, list it in `sw.js` too, so that it is available offline.
 
 **Units.** Lengths are measured in teeth. Shapes are defined by their radius of curvature, `rho(phi) = rho0 (1 + eps cos(k phi))`, so a gear with *n* teeth has a perimeter of exactly *n*, and curves close exactly after lcm(frame teeth, gear teeth).
 
+**Size.** Pieces only mesh if their teeth are equally large, so gear size = frame size × gear teeth / frame teeth. The frame's size and tooth count are free and set the tooth size; the gear's size slider steps through the tooth counts that fit. Size 100 is a 96-tooth frame with standard teeth. Mechanics run in units of teeth and are scaled when drawn.
+
 **Rolling.** A meshed gear has one degree of freedom, the contact position *s*. It moves downhill on the distance between pen and pointer (overdamped motion), so dragging back retraces the curve.
 
 **Separating.** Contact can push but not pull. If the force would move the gear's contact point away from the frame by more than the *Grip* setting allows, the gear comes loose, the pen lifts, and the gear follows the pointer freely until it touches the frame again. Grip 0 is strictly physical and hard to use.

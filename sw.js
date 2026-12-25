@@ -1,6 +1,6 @@
 // Offline support. Online, files come from the network so that a new deployment
 // shows up at once; the cache answers when the network is absent or slow.
-const CACHE = 'spirograph-v2';
+const CACHE = 'spirograph-v3';
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',
   'js/app.js', 'js/shapes.js', 'js/mechanics.js', 'js/cells.js', 'js/drawing.js', 'js/store.js',

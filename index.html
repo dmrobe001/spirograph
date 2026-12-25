@@ -57,11 +57,16 @@
     <div data-sub-for="frame">
       <div id="frames" class="strip"></div>
       <div class="row">
+        <label for="size">Size</label>
+        <input id="size" type="range" min="40" max="160">
+        <output id="sizeNow" class="value" for="size"></output>
+      </div>
+      <div class="row">
         <label for="teeth">Teeth</label>
         <button id="fewer" class="step" aria-label="Fewer teeth">−</button>
         <input id="teeth" type="range">
         <button id="more" class="step" aria-label="More teeth">+</button>
-        <output id="teethNow" for="teeth"></output>
+        <output id="teethNow" class="value" for="teeth"></output>
       </div>
       <div class="row">
         <span class="label">Roll</span>
@@ -71,6 +76,13 @@
     </div>
     <div data-sub-for="gear">
       <div id="gears" class="strip"></div>
+      <div class="row">
+        <label for="gearSize">Size</label>
+        <button id="smaller" class="step" aria-label="Smaller gear">−</button>
+        <input id="gearSize" type="range">
+        <button id="larger" class="step" aria-label="Larger gear">+</button>
+        <output id="gearSizeNow" class="value" for="gearSize"></output>
+      </div>
       <div id="counts" class="strip" aria-label="Teeth on the gear"></div>
       <div class="row">
         <span class="label">Hole</span>

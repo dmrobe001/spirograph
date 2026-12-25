@@ -1,10 +1,10 @@
 import {
   FRAME_SHAPES, FRAME_TEETH, GEAR_SHAPES, fits, frameById, frameTeeth, gearById, gearCounts, symmetryOrder,
 } from './shapes.js';
-import { Rig, toWorld, trace } from './mechanics.js';
+import { Rig, toWorld } from './mechanics.js';
 import { symmetricCells } from './cells.js';
 import {
-  BAND, ColorLayer, RASTER, bounds, drawStroke, drawingOrder, isStroke, paperReach, reach,
+  BAND, ColorLayer, RASTER, bounds, drawStroke, drawingOrder, inkPoints, isStroke, paperReach, reach,
 } from './drawing.js';
 import * as store from './store.js';
 
@@ -18,6 +18,7 @@ const COLORS = [
   '#ffffff', '#c3ccd5', '#74808d', '#22262e', '#8b5a35',
 ];
 const TEETH = 0.28;
+const STANDARD = 96; // a frame of this many standard teeth has size 100
 const DEFAULTS = {
   f: 'r96', g: 'c52', h: 1, o: 0, ink: INKS[0], width: 0.14, grip: 3, down: true,
   color: COLORS[0], brush: 1.6, mode: 'draw', sub: 'gear', lines: 'full',
@@ -43,6 +44,9 @@ function openDoc(d, setup = {}) {
   redo = [];
   selection = [];
   rig = new Rig(frameById(ui.f), gearById(ui.g), !!ui.o, ui.h);
+  // Drawings from before sizes existed have standard teeth.
+  ui.size ??= Math.round((100 * rig.frame.n) / STANDARD);
+  scaleRig();
   if (ui.rig) Object.assign(rig, ui.rig);
   layer.replay(doc.ops);
   buildPanel();
@@ -119,9 +123,18 @@ function redoOp() {
   changed();
 }
 
+/** Tooth size follows from the frame's size and tooth count; the gear shares it. */
+function scaleRig() {
+  rig.z = Math.round((ui.size / 100) * (STANDARD / rig.frame.n) * 1e6) / 1e6;
+}
+const sizeOf = (piece) => Math.round((100 * rig.z * piece.n) / STANDARD);
+const penOnPaper = () => rig.pen.map((v) => v * rig.z);
+
 function placeGear(op, s) {
   Object.assign(ui, { f: op.f, g: op.g, h: op.h, o: op.o });
   rig.set(frameById(op.f), gearById(op.g), !!op.o, op.h);
+  rig.z = op.z ?? 1;
+  ui.size = sizeOf(rig.frame);
   rig.u0 = op.u;
   rig.s = s;
   buildPieces();
@@ -137,8 +150,8 @@ function strokesChanged() {
 function startStroke() {
   if (!ui.down || rig.free) return;
   live = { a: rig.s, b: rig.s, from: rig.s, u: rig.u0, fwd: new Path2D(), bwd: new Path2D(), fa: rig.s, fb: rig.s };
-  live.fwd.moveTo(...rig.pen);
-  live.bwd.moveTo(...rig.pen);
+  live.fwd.moveTo(...penOnPaper());
+  live.bwd.moveTo(...penOnPaper());
 }
 
 function extendStroke(s) {
@@ -146,7 +159,7 @@ function extendStroke(s) {
   live.a = Math.min(live.a, Math.max(s, live.b - rig.period));
   live.b = Math.max(live.b, Math.min(s, live.a + rig.period));
   const add = (path, from, to) => {
-    for (const p of trace(rig.frame, rig.gear, rig.hole, rig.outside, live.u, from, to)) path.lineTo(...p);
+    for (const p of inkPoints(rig.z, rig.frame, rig.gear, rig.hole, rig.outside, live.u, from, to)) path.lineTo(...p);
   };
   if (live.b > live.fb + 0.04) { add(live.fwd, live.fb, live.b); live.fb = live.b; }
   if (live.a < live.fa - 0.04) { add(live.bwd, live.fa, live.a); live.fa = live.a; }
@@ -160,7 +173,7 @@ function endStroke() {
   const r = (v) => Math.round(v * 1e4) / 1e4;
   const op = {
     t: 's', f: rig.frame.id, g: rig.gear.id, h: rig.holeIndex, o: rig.outside ? 1 : 0,
-    u, a: r(a), b: r(b), c: ui.ink, w: ui.width,
+    u, a: r(a), b: r(b), c: ui.ink, w: ui.width, z: rig.z,
   };
   gearBefore.set(op, [from, rig.s]);
   commit(op);
@@ -182,7 +195,7 @@ function follow(budget) {
   while (queue.length && budget > 0) {
     const [x, y] = queue[0];
     const n = Math.min(budget, 40);
-    if (rig.pull(x, y, { ...hooks, grip: ui.grip, budget: n })) { queue.shift(); budget -= 2; } else budget -= n;
+    if (rig.pull(x / rig.z, y / rig.z, { ...hooks, grip: ui.grip / rig.z, budget: n })) { queue.shift(); budget -= 2; } else budget -= n;
   }
 }
 
@@ -240,8 +253,10 @@ function choosePieces(change) {
   }
   next.g = gear.id;
   next.h = Math.min(next.h, gear.holes.length - 1);
-  Object.assign(ui, { f: next.f, g: next.g, h: next.h, o: next.o });
-  if ('h' in change) rig.holeIndex = ui.h; else rig.set(frame, gear, !!ui.o, ui.h);
+  Object.assign(ui, { f: next.f, g: next.g, h: next.h, o: next.o, size: next.size });
+  if (rig.frame === frame && rig.gear === gear && rig.outside === !!ui.o) rig.holeIndex = ui.h;
+  else rig.set(frame, gear, !!ui.o, ui.h);
+  scaleRig();
   const r = paperSize();
   if (r !== view.reach) fitView();
   buildPieces();
@@ -361,7 +376,7 @@ function invalidate() {
 
 function paperSize() {
   const r = paperReach(doc.ops);
-  return ui.mode === 'draw' ? Math.max(r, reach(rig.frame, rig.gear, rig.outside)) : r;
+  return ui.mode === 'draw' ? Math.max(r, reach(rig.frame, rig.gear, rig.outside, rig.z)) : r;
 }
 
 function fitView() {
@@ -472,8 +487,10 @@ function part(key, make) {
 }
 
 function drawRig() {
-  const { frame, gear, outside, pose } = rig;
-  const px = 1 / view.scale;
+  const { frame, gear, outside, pose, z } = rig;
+  const px = 1 / (view.scale * z);
+  ctx.save();
+  ctx.scale(z, z); // from here on in teeth
   const band = part(`${frame.id}${outside}`, () => outside
     ? frame.outline(0, TEETH) + frame.outline(BAND)
     : frame.outline(-BAND) + frame.outline(0, TEETH));
@@ -509,8 +526,11 @@ function drawRig() {
   });
   ctx.restore();
 
+  ctx.restore();
+
   if (target) {
-    const [x, y] = rig.pen;
+    const px = 1 / view.scale;
+    const [x, y] = penOnPaper();
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(...target);
@@ -642,8 +662,8 @@ stage.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 function tapHole(sx, sy) {
-  const [x, y] = world(sx, sy), pose = rig.pose;
-  let best = 24 / view.scale, hole = -1;
+  const [x, y] = world(sx, sy).map((v) => v / rig.z), pose = rig.pose;
+  let best = 24 / (view.scale * rig.z), hole = -1;
   rig.gear.holes.forEach((h, i) => {
     const p = toWorld(pose, h), d = Math.hypot(p[0] - x, p[1] - y);
     if (d < best) { best = d; hole = i; }
@@ -689,6 +709,7 @@ function buildPieces() {
   for (const b of $('frames').children) b.setAttribute('aria-pressed', b.dataset.key === ui.f[0]);
   for (const b of $('gears').children) b.setAttribute('aria-pressed', b.dataset.key === ui.g[0]);
   for (const b of $$('[data-side]')) b.setAttribute('aria-pressed', +b.dataset.side === +ui.o);
+  $('size').value = $('sizeNow').textContent = ui.size;
   $('teeth').step = frame.k;
   $('teeth').value = frame.n;
   $('teethNow').textContent = frame.n;
@@ -698,11 +719,18 @@ function buildPieces() {
   $('frameTab').textContent = `${frame.name} ${frame.n}`;
   $('gearTab').textContent = `${gear.name} ${gear.n}`;
 
+  const shapeCounts = gearCounts(frame, GEAR_SHAPES.find((x) => x.key === ui.g[0]), outside);
+  $('gearSize').min = shapeCounts[0];
+  $('gearSize').max = shapeCounts.at(-1);
+  $('gearSize').value = gear.n;
+  $('gearSizeNow').textContent = sizeOf(gear);
+  $('smaller').disabled = gear.n <= shapeCounts[0];
+  $('larger').disabled = gear.n >= shapeCounts.at(-1);
+
   const key = `${frame.id}${ui.g[0]}${outside}`;
   if (key !== countsFor) {
     countsFor = key;
-    const counts = gearCounts(frame, GEAR_SHAPES.find((x) => x.key === ui.g[0]), outside);
-    $('counts').replaceChildren(...counts.map((n) => {
+    $('counts').replaceChildren(...shapeCounts.map((n) => {
       const points = symmetryOrder(frame, { n });
       const b = el('button', { className: 'count', ariaLabel: `${n} teeth, ${points}-fold curve` },
         el('b', { textContent: n }), `×${points}`);
@@ -792,6 +820,12 @@ for (const b of $$('[data-mode]')) b.onclick = () => setMode(b.dataset.mode);
 for (const b of $$('[data-sub]')) b.onclick = () => setSub(b.dataset.sub);
 for (const b of $$('[data-lines]')) b.onclick = () => { ui.lines = b.dataset.lines; showLines(); scheduleSave(); };
 const setTeeth = (n) => choosePieces({ f: ui.f[0] + frameTeeth(frameShape(), n) });
+$('size').oninput = () => choosePieces({ size: +$('size').value });
+// The gear's teeth match the frame's, so its size moves in whole teeth.
+const setGear = (n) => choosePieces({ g: ui.g[0] + n });
+$('gearSize').oninput = () => setGear(+$('gearSize').value);
+$('smaller').onclick = () => setGear(rig.gear.n - 1);
+$('larger').onclick = () => setGear(rig.gear.n + 1);
 $('teeth').oninput = () => setTeeth(+$('teeth').value);
 $('fewer').onclick = () => setTeeth(rig.frame.n - rig.frame.k);
 $('more').onclick = () => setTeeth(rig.frame.n + rig.frame.k);

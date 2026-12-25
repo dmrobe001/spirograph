@@ -1,24 +1,30 @@
 // A drawing is an ordered list of small vector operations; everything on the
 // paper is derived by replaying them.
 //
-//   {t:'s', f, g, h, o, u, a, b, c, w}  stroke: frame, gear, hole, outside, tooth
-//                                       offset, rolled interval [a, b], colour, width
+//   {t:'s', f, g, h, o, u, a, b, c, w, z}  stroke: frame, gear, hole, outside, tooth
+//                                       offset, rolled interval [a, b], colour, width,
+//                                       tooth size (1 if absent)
 //   {t:'p', c, r, n:[x,y,...]}          finger paint: colour, brush radius, path
 //   {t:'f', c, k, n:[x,y,...]}          fill: colour, symmetry order, one point per set
 //
-// Colour null means "remove colour". Coordinates are in teeth, origin at the
-// centre of the frame.
+// Colour null means "remove colour". Coordinates have their origin at the centre
+// of the frame, and a unit is one tooth of the standard size (z = 1).
 
 import { frameById, gearById, gcd, symmetryOrder } from './shapes.js';
 import { trace } from './mechanics.js';
 import { findCells, symmetricCells } from './cells.js';
 
 export const RASTER = 1800;
-const MIN_REACH = 12;
+const MIN_REACH = 18.4;
 export const BAND = 2.6; // width of the frame's rim
 const UNDO_PIXELS = 12e6; // pixels of colour history kept for instant undo
 
 const pathCache = new WeakMap();
+
+/** Points of a rolled interval on paper, for teeth of size z. */
+export function* inkPoints(z, ...interval) {
+  for (const [x, y] of trace(...interval, 0.3 / Math.max(1, z))) yield [x * z, y * z];
+}
 
 export function strokePath(op) {
   let p = pathCache.get(op);
@@ -26,7 +32,7 @@ export function strokePath(op) {
     p = new Path2D();
     const gear = gearById(op.g);
     let first = true;
-    for (const [x, y] of trace(frameById(op.f), gear, gear.holes[op.h], !!op.o, op.u, op.a, op.b)) {
+    for (const [x, y] of inkPoints(op.z ?? 1, frameById(op.f), gear, gear.holes[op.h], !!op.o, op.u, op.a, op.b)) {
       if (first) p.moveTo(x, y); else p.lineTo(x, y);
       first = false;
     }
@@ -43,14 +49,14 @@ export function drawStroke(ctx, op, width = op.w) {
 }
 
 /** Half the paper's side length needed for a frame and gear. */
-export const reach = (frame, gear, outside) =>
-  Math.max(MIN_REACH, outside ? (frame.rMax + 2 * gear.rMax) * 1.04 : frame.rMax + BAND + 0.5);
+export const reach = (frame, gear, outside, z = 1) =>
+  Math.max(MIN_REACH, z * (outside ? (frame.rMax + 2 * gear.rMax) * 1.04 : frame.rMax + BAND + 0.5));
 
 export const isStroke = (op) => op.t === 's';
 
 export function paperReach(ops) {
   let r = MIN_REACH;
-  for (const op of ops) if (isStroke(op)) r = Math.max(r, reach(frameById(op.f), gearById(op.g), op.o));
+  for (const op of ops) if (isStroke(op)) r = Math.max(r, reach(frameById(op.f), gearById(op.g), op.o, op.z));
   return r;
 }
 

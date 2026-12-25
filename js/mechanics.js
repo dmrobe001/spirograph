@@ -41,7 +41,7 @@ export function toWorld(pose, [x, y]) {
 }
 
 /** Pen positions along a rolled interval [a, b], finely enough to look smooth. */
-export function* trace(frame, gear, hole, outside, u0, a, b) {
+export function* trace(frame, gear, hole, outside, u0, a, b, step = MAX_STEP) {
   const dir = b < a ? -1 : 1;
   for (let s = a; ;) {
     const pose = poseAt(frame, gear, outside, u0, s);
@@ -49,7 +49,7 @@ export function* trace(frame, gear, hole, outside, u0, a, b) {
     yield p;
     if (s === b) return;
     const speed = Math.abs(pose.w) * Math.hypot(p[0] - pose.cx, p[1] - pose.cy);
-    s += dir * Math.min(0.5, MAX_STEP / Math.max(speed, 1e-6));
+    s += dir * Math.min(0.5, step / Math.max(speed, 1e-6));
     if ((b - s) * dir < 0.02) s = b;
   }
 }
