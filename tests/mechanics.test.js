@@ -1,13 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FRAMES, GEARS, fits, frameById, gearById, period, symmetryOrder } from '../js/shapes.js';
+import {
+  FRAME_SHAPES, GEAR_SHAPES, fits, frameById, frameTeeth, gearById, gearCounts, period, symmetryOrder,
+} from '../js/shapes.js';
 import { Rig, poseAt, toWorld } from '../js/mechanics.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) < tol, `${msg ?? ''} ${a} vs ${b}`);
+// Smallest and largest frames, each with the smallest, a middling and the largest gear.
+const FRAMES = FRAME_SHAPES.flatMap((s) => [60, 97, 150].map((n) => frameById(s.key + frameTeeth(s, n))));
+const GEARS = GEAR_SHAPES.flatMap((s) => [12, 31, 52].map((n) => gearById(s.key + n)));
 const combos = [];
-for (const f of FRAMES) for (const g of GEARS) for (const o of [false, true]) {
-  if (fits(f, g, o)) combos.push([f, g, o]);
+for (const f of FRAMES) for (const s of GEAR_SHAPES) for (const o of [false, true]) {
+  const counts = gearCounts(f, s, o);
+  for (const i of [0, counts.length >> 1, counts.length - 1]) combos.push([f, gearById(s.key + counts[i]), o]);
 }
+
+test('all and only the gears that fit are offered', () => {
+  for (const f of FRAMES) for (const s of GEAR_SHAPES) {
+    const counts = gearCounts(f, s, false);
+    assert.ok(counts.length, `${f.id} has a ${s.name}`);
+    for (let n = 12; n <= f.n; n++) {
+      assert.equal(counts.includes(n), fits(f, gearById(s.key + n), false));
+    }
+  }
+});
 
 test('shape parametrisation is self-consistent', () => {
   for (const s of [...FRAMES, ...GEARS]) {
@@ -75,9 +91,11 @@ test('the pen follows the pointer forwards and retraces when it backtracks', () 
     // Small steps: a pointer far ahead on an inward stretch rightly lifts the gear.
     for (let s = 0; s <= 60; s += 0.05) follow(s);
     assert.ok(!rig.free, `${f.id}/${g.id}/${o} stayed meshed`);
-    near(rig.s, 60, 0.1, `${f.id}/${g.id}/${o}`);
+    near(rig.s, 60, 0.3, `${f.id}/${g.id}/${o}`);
     for (let s = 60; s >= 0; s -= 0.05) follow(s);
-    near(rig.s, 0, 0.1);
+    // Near a cusp the pen barely moves as s changes, so judge the pen tightly, s loosely.
+    near(rig.s, 0, 0.3);
+    near(Math.hypot(rig.pen[0] - ref.pen[0], rig.pen[1] - ref.pen[1]), 0, 0.01, 'pen');
   }
 });
 

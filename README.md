@@ -26,7 +26,7 @@ When adding a file, list it in `sw.js` too, so that it is available offline.
 
 **Separating.** Contact can push but not pull. If the force would move the gear's contact point away from the frame by more than the *Grip* setting allows, the gear comes loose, the pen lifts, and the gear follows the pointer freely until it touches the frame again. Grip 0 is strictly physical and hard to use.
 
-**Which gears fit inside.** A convex gear keeps a single contact point inside a convex frame if it is everywhere more sharply curved than the frame (Blaschke's rolling theorem). Gears that fail this are dimmed for that frame; all of them work outside.
+**Which gears fit inside.** A convex gear keeps a single contact point inside a convex frame if it is everywhere more sharply curved than the frame (Blaschke's rolling theorem). Only tooth counts that pass are offered for the chosen frame. Any gear works outside; there the list stops at the frame's own tooth count. The ×n under a count is the rotational symmetry of the resulting curve.
 
 **Drawings** are stored as a list of operations (rolled intervals, brush paths, fills), not as images, and are replayed when opened.
 

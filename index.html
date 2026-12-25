@@ -13,6 +13,7 @@
 </head>
 <body>
 <header>
+  <button id="new" class="text">New</button>
   <button id="drawings" class="text">Drawings</button>
   <button id="install" class="text" hidden>Install app</button>
   <span class="grow"></span>
@@ -23,6 +24,12 @@
 
 <main>
   <canvas id="stage" aria-label="Drawing area"></canvas>
+  <div id="lines" role="group" aria-label="Show lines">
+    <span>Line</span>
+    <button data-lines="full">Full</button>
+    <button data-lines="thin" title="One pixel wide at any zoom">1 px</button>
+    <button data-lines="hidden">Hidden</button>
+  </div>
   <button id="fit" aria-label="Fit to screen" title="Fit to screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
   <div id="toast" role="status"></div>
 </main>
@@ -43,11 +50,28 @@
       </span>
     </div>
     <div class="sub" role="tablist">
-      <button role="tab" data-sub="gear">Gear</button>
-      <button role="tab" data-sub="frame">Frame</button>
+      <button role="tab" data-sub="frame">Frame: <span id="frameTab"></span></button>
+      <button role="tab" data-sub="gear">Gear: <span id="gearTab"></span></button>
       <button role="tab" data-sub="ink">Ink</button>
     </div>
+    <div data-sub-for="frame">
+      <div id="frames" class="strip"></div>
+      <div class="row">
+        <label for="teeth">Teeth</label>
+        <button id="fewer" class="step" aria-label="Fewer teeth">−</button>
+        <input id="teeth" type="range">
+        <button id="more" class="step" aria-label="More teeth">+</button>
+        <output id="teethNow" for="teeth"></output>
+      </div>
+      <div class="row">
+        <span class="label">Roll</span>
+        <button class="pill" data-side="0">Inside</button>
+        <button class="pill" data-side="1">Outside</button>
+      </div>
+    </div>
     <div data-sub-for="gear">
+      <div id="gears" class="strip"></div>
+      <div id="counts" class="strip" aria-label="Teeth on the gear"></div>
       <div class="row">
         <span class="label">Hole</span>
         <button id="holeOut" class="step" aria-label="Hole nearer the rim">‹</button>
@@ -55,15 +79,6 @@
         <button id="holeIn" class="step" aria-label="Hole nearer the middle">›</button>
         <span class="hint">or tap one on the gear</span>
       </div>
-      <div id="gears" class="strip"></div>
-    </div>
-    <div data-sub-for="frame">
-      <div class="row">
-        <span class="label">Roll</span>
-        <button class="pill" data-side="0">Inside</button>
-        <button class="pill" data-side="1">Outside</button>
-      </div>
-      <div id="frames" class="strip"></div>
     </div>
     <div data-sub-for="ink">
       <div class="row"><label for="width">Line</label><input id="width" type="range" min="0.06" max="0.5" step="0.02"></div>
@@ -87,7 +102,7 @@
 
 <dialog id="gallery" aria-labelledby="galleryTitle">
   <div class="row"><h2 id="galleryTitle">Drawings</h2><span class="grow"></span>
-    <button id="new" class="pill strong">New drawing</button><button id="closeGallery" class="pill">Close</button></div>
+    <button id="closeGallery" class="pill">Close</button></div>
   <ul id="galleryList"></ul>
 </dialog>
 <script type="module" src="js/app.js"></script>

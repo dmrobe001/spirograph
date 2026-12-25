@@ -14,7 +14,8 @@ import { trace } from './mechanics.js';
 import { findCells, symmetricCells } from './cells.js';
 
 export const RASTER = 1800;
-const MIN_REACH = 20;
+const MIN_REACH = 12;
+export const BAND = 2.6; // width of the frame's rim
 const UNDO_PIXELS = 12e6; // pixels of colour history kept for instant undo
 
 const pathCache = new WeakMap();
@@ -34,16 +35,16 @@ export function strokePath(op) {
   return p;
 }
 
-export function drawStroke(ctx, op, minWidth = 0) {
+export function drawStroke(ctx, op, width = op.w) {
   ctx.lineCap = ctx.lineJoin = 'round';
   ctx.strokeStyle = op.c;
-  ctx.lineWidth = Math.max(op.w, minWidth);
+  ctx.lineWidth = width;
   ctx.stroke(strokePath(op));
 }
 
 /** Half the paper's side length needed for a frame and gear. */
 export const reach = (frame, gear, outside) =>
-  Math.max(MIN_REACH, (frame.rMax + (outside ? 2 * gear.rMax : 0)) * 1.08);
+  Math.max(MIN_REACH, outside ? (frame.rMax + 2 * gear.rMax) * 1.04 : frame.rMax + BAND + 0.5);
 
 export const isStroke = (op) => op.t === 's';
 
@@ -89,6 +90,8 @@ export class ColorLayer {
       c.width = c.height = RASTER;
       const ctx = c.getContext('2d', { willReadFrequently: true });
       ctx.setTransform(this.scale, 0, 0, this.scale, RASTER / 2, RASTER / 2);
+      // Always a thin line: cells must not depend on how thick the ink looks,
+      // since it can also be shown as a hairline or hidden.
       for (const s of strokes) drawStroke(ctx, s, 2 / this.scale);
       const data = ctx.getImageData(0, 0, RASTER, RASTER).data;
       const ink = new Uint8Array(RASTER * RASTER);

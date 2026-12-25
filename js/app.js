@@ -1,8 +1,10 @@
-import { FRAMES, GEARS, fits, frameById, gearById } from './shapes.js';
+import {
+  FRAME_SHAPES, FRAME_TEETH, GEAR_SHAPES, fits, frameById, frameTeeth, gearById, gearCounts, symmetryOrder,
+} from './shapes.js';
 import { Rig, toWorld, trace } from './mechanics.js';
 import { symmetricCells } from './cells.js';
 import {
-  ColorLayer, RASTER, bounds, drawStroke, drawingOrder, isStroke, paperReach, reach,
+  BAND, ColorLayer, RASTER, bounds, drawStroke, drawingOrder, isStroke, paperReach, reach,
 } from './drawing.js';
 import * as store from './store.js';
 
@@ -15,10 +17,10 @@ const COLORS = [
   '#fbe9a6', '#fbcfa4', '#f7b3a8', '#f4b6d2', '#d6bdea', '#b9c4f2', '#b4dcf5', '#aee4e2', '#b3e0c0', '#dcebb0',
   '#ffffff', '#c3ccd5', '#74808d', '#22262e', '#8b5a35',
 ];
-const TEETH = 0.28, BAND = 2.6;
+const TEETH = 0.28;
 const DEFAULTS = {
   f: 'r96', g: 'c52', h: 1, o: 0, ink: INKS[0], width: 0.14, grip: 3, down: true,
-  color: COLORS[0], brush: 1.6, mode: 'draw', sub: 'gear',
+  color: COLORS[0], brush: 1.6, mode: 'draw', sub: 'gear', lines: 'full',
 };
 
 const layer = new ColorLayer();
@@ -57,11 +59,13 @@ function saveNow() {
   clearTimeout(saveTimer);
   saveTimer = null;
   ui.rig = { s: rig.s, u0: rig.u0, free: rig.free };
-  if (!doc.ops.length && !store.load(doc.id)) return; // nothing worth keeping yet
+  if (!doc.ops.length && !store.load(doc.id)) return true; // nothing worth keeping yet
   try {
-    store.save(doc, picture(180).toDataURL('image/png'));
+    store.save(doc, picture(180, 'full').toDataURL('image/png'));
+    return true;
   } catch {
     toast('This drawing could not be saved: browser storage is full. Delete an old drawing to make room.', 6000);
+    return false;
   }
 }
 
@@ -230,13 +234,9 @@ function choosePieces(change) {
   let gear = gearById(next.g);
   const frame = frameById(next.f);
   if (!fits(frame, gear, next.o)) {
-    if (change.g) {
-      toast(`This gear is too ${gear.eps ? 'flat-sided' : 'large'} to roll inside the ${frame.name.toLowerCase()}. Choose Outside under Frame to use it.`, 4000);
-      return;
-    }
-    const ok = GEARS.filter((g) => fits(frame, g, next.o) && g.k === gear.k);
-    gear = ok.at(-1) ?? GEARS.find((g) => fits(frame, g, next.o));
-    toast(`Switched to a gear that fits: ${gear.name} ${gear.n}.`);
+    // Keep the shape and take the largest gear that fits.
+    const shape = GEAR_SHAPES.find((x) => x.key === next.g[0]);
+    gear = gearById(shape.key + gearCounts(frame, shape, next.o).at(-1));
   }
   next.g = gear.id;
   next.h = Math.min(next.h, gear.holes.length - 1);
@@ -305,6 +305,8 @@ function fillSelection(color) {
   const op = { t: 'f', c: color, k: order, n: selection.flatMap((s) => s.seed) };
   layer.apply(op, strokes());
   layer.flush();
+  selection = [];
+  updateFill();
   commit(op);
 }
 
@@ -359,8 +361,7 @@ function invalidate() {
 
 function paperSize() {
   const r = paperReach(doc.ops);
-  if (ui.mode !== 'draw') return r;
-  return Math.max(r, reach(rig.frame, rig.gear, rig.outside), rig.outside ? 0 : rig.frame.rMax + BAND + 0.5);
+  return ui.mode === 'draw' ? Math.max(r, reach(rig.frame, rig.gear, rig.outside)) : r;
 }
 
 function fitView() {
@@ -408,6 +409,9 @@ function useWorld(c) {
   c.setTransform(k, 0, 0, k, view.x * view.dpr, view.y * view.dpr);
 }
 
+/** Ink width in teeth; a hairline is one screen pixel at any zoom. */
+const lineWidth = (w) => (ui.lines === 'thin' ? 1 / (view.scale * view.dpr) : w);
+
 function render(now) {
   scheduled = false;
   if (auto) stepAuto(now);
@@ -436,15 +440,15 @@ function render(now) {
     lctx.setTransform(1, 0, 0, 1, 0, 0);
     lctx.clearRect(0, 0, lines.width, lines.height);
     useWorld(lctx);
-    for (const s of strokes()) drawStroke(lctx, s);
+    if (ui.lines !== 'hidden') for (const s of strokes()) drawStroke(lctx, s, lineWidth(s.w));
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(lines, 0, 0);
   useWorld(ctx);
 
-  if (live) {
+  if (live && ui.lines !== 'hidden') {
     ctx.strokeStyle = ui.ink;
-    ctx.lineWidth = ui.width;
+    ctx.lineWidth = lineWidth(ui.width);
     ctx.lineJoin = ctx.lineCap = 'round';
     ctx.stroke(live.fwd);
     ctx.stroke(live.bwd);
@@ -520,7 +524,7 @@ function drawRig() {
   }
 }
 
-/** Stripes over the selected cells, leaving their colour visible in between. */
+/** Shade over the selected cells: a mid tone, visible on light and dark colours. */
 function paintOverlay() {
   if (!selection.length) return;
   const map = layer.map(strokes());
@@ -531,16 +535,13 @@ function paintOverlay() {
   const o = overlay.getContext('2d'), image = o.createImageData(w, h);
   const px = new Uint32Array(image.data.buffer);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    if (!ids.has(map.labels[(y + ay) * RASTER + x + ax])) continue;
-    const phase = (x + ax + y + ay) % 24;
-    if (phase < 9) px[y * w + x] = 0xd04d3020; // navy, ABGR
-    else if (phase < 12) px[y * w + x] = 0xb0ffffff;
+    if (ids.has(map.labels[(y + ay) * RASTER + x + ax])) px[y * w + x] = 0xa8a07050; // ABGR
   }
   o.putImageData(image, ax, ay);
 }
 
-/** The finished picture, without gears. */
-function picture(size) {
+/** The picture without gears, with lines shown as asked. */
+function picture(size, show) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d');
@@ -550,7 +551,7 @@ function picture(size) {
   g.imageSmoothingQuality = 'high';
   g.drawImage(layer.canvas, 0, 0, size, size);
   g.setTransform(k, 0, 0, k, size / 2, size / 2);
-  for (const s of strokes()) drawStroke(g, s, 0.5 / k);
+  if (show !== 'hidden') for (const s of strokes()) drawStroke(g, s, show === 'thin' ? 1 / k : Math.max(s.w, 0.5 / k));
   return c;
 }
 
@@ -658,42 +659,63 @@ const el = (tag, props = {}, ...children) => {
   return e;
 };
 
-function pieceButton(shape, isFrame, label) {
-  const half = Math.max(shape.rMax, isFrame ? 0 : 8) + (isFrame ? BAND : 0.6);
+const frameShape = () => FRAME_SHAPES.find((x) => x.key === ui.f[0]);
+
+function shapeButton({ key, name }, isFrame) {
+  // Icons are drawn from a mid-sized piece of that shape.
+  const s = isFrame ? frameById(`${key}96`) : gearById(`${key}40`);
+  const half = s.rMax + (isFrame ? BAND : 0.6);
+  const d = isFrame ? s.outline(-BAND) + s.outline(0, 0.5) : s.outline(0, 0.35);
   const b = el('button', { className: 'piece' });
-  const d = isFrame ? shape.outline(-BAND) + shape.outline(0, 0.5) : shape.outline(0, 0.35);
   b.innerHTML = `<svg viewBox="${-half} ${-half} ${2 * half} ${2 * half}" aria-hidden="true"><path d="${d}"
     fill="${isFrame ? 'rgba(70,110,150,.35)' : 'rgba(20,150,165,.32)'}" fill-rule="evenodd" vector-effect="non-scaling-stroke"/></svg>`;
-  b.append(label);
+  b.append(name);
+  b.dataset.key = key;
+  b.onclick = () => choosePieces(isFrame
+    ? { f: key + frameTeeth(FRAME_SHAPES.find((x) => x.key === key), rig.frame.n) }
+    : { g: key + rig.gear.n });
   return b;
 }
 
-const pieceButtons = { gears: new Map(), frames: new Map() };
+let countsFor = '';
 
 function buildPieces() {
-  if (!pieceButtons.gears.size) {
-    for (const g of GEARS) {
-      const b = pieceButton(g, false, `${g.name} ${g.n}`);
-      b.onclick = () => choosePieces({ g: g.id });
-      pieceButtons.gears.set(g, b);
-    }
-    for (const f of FRAMES) {
-      const b = pieceButton(f, true, `${f.name} ${f.n}`);
-      b.onclick = () => choosePieces({ f: f.id });
-      pieceButtons.frames.set(f, b);
-    }
-    $('gears').append(...pieceButtons.gears.values());
-    $('frames').append(...pieceButtons.frames.values());
+  if (!$('frames').children.length) {
+    $('frames').append(...FRAME_SHAPES.map((s) => shapeButton(s, true)));
+    $('gears').append(...GEAR_SHAPES.map((s) => shapeButton(s, false)));
+    [$('teeth').min, $('teeth').max] = FRAME_TEETH;
   }
-  for (const [g, b] of pieceButtons.gears) {
-    b.setAttribute('aria-pressed', g.id === ui.g);
-    b.classList.toggle('unfit', !fits(rig.frame, g, rig.outside));
-  }
-  for (const [f, b] of pieceButtons.frames) b.setAttribute('aria-pressed', f.id === ui.f);
+  const { frame, gear, outside } = rig;
+  for (const b of $('frames').children) b.setAttribute('aria-pressed', b.dataset.key === ui.f[0]);
+  for (const b of $('gears').children) b.setAttribute('aria-pressed', b.dataset.key === ui.g[0]);
   for (const b of $$('[data-side]')) b.setAttribute('aria-pressed', +b.dataset.side === +ui.o);
-  $('holeName').textContent = `${ui.h + 1} of ${rig.gear.holes.length}`;
+  $('teeth').step = frame.k;
+  $('teeth').value = frame.n;
+  $('teethNow').textContent = frame.n;
+  const shape = frameShape();
+  $('fewer').disabled = frame.n === frameTeeth(shape, frame.n - frame.k);
+  $('more').disabled = frame.n === frameTeeth(shape, frame.n + frame.k);
+  $('frameTab').textContent = `${frame.name} ${frame.n}`;
+  $('gearTab').textContent = `${gear.name} ${gear.n}`;
+
+  const key = `${frame.id}${ui.g[0]}${outside}`;
+  if (key !== countsFor) {
+    countsFor = key;
+    const counts = gearCounts(frame, GEAR_SHAPES.find((x) => x.key === ui.g[0]), outside);
+    $('counts').replaceChildren(...counts.map((n) => {
+      const points = symmetryOrder(frame, { n });
+      const b = el('button', { className: 'count', ariaLabel: `${n} teeth, ${points}-fold curve` },
+        el('b', { textContent: n }), `×${points}`);
+      b.dataset.n = n;
+      b.onclick = () => choosePieces({ g: ui.g[0] + n });
+      return b;
+    }));
+  }
+  for (const b of $('counts').children) b.setAttribute('aria-pressed', +b.dataset.n === gear.n);
+  showChosen();
+  $('holeName').textContent = `${ui.h + 1} of ${gear.holes.length}`;
   $('holeOut').disabled = ui.h === 0;
-  $('holeIn').disabled = ui.h === rig.gear.holes.length - 1;
+  $('holeIn').disabled = ui.h === gear.holes.length - 1;
 }
 
 function swatches(box, colors, current, pick, allowNone) {
@@ -719,7 +741,7 @@ function swatches(box, colors, current, pick, allowNone) {
 }
 
 function showChosen() {
-  for (const b of $$('.piece[aria-pressed=true]')) b.scrollIntoView({ block: 'nearest', inline: 'center' });
+  for (const b of $$('.strip [aria-pressed=true]')) b.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 
 function setSub(sub) {
@@ -739,7 +761,14 @@ function buildPanel() {
   }, true);
   for (const k of ['width', 'grip', 'brush']) $(k).value = ui[k];
   setSub(ui.sub);
+  showLines();
   updateButtons();
+}
+
+function showLines() {
+  for (const b of $$('[data-lines]')) b.setAttribute('aria-pressed', b.dataset.lines === ui.lines);
+  linesStale = true;
+  invalidate();
 }
 
 function updateButtons() {
@@ -761,6 +790,11 @@ function toast(text, ms = 2600) {
 
 for (const b of $$('[data-mode]')) b.onclick = () => setMode(b.dataset.mode);
 for (const b of $$('[data-sub]')) b.onclick = () => setSub(b.dataset.sub);
+for (const b of $$('[data-lines]')) b.onclick = () => { ui.lines = b.dataset.lines; showLines(); scheduleSave(); };
+const setTeeth = (n) => choosePieces({ f: ui.f[0] + frameTeeth(frameShape(), n) });
+$('teeth').oninput = () => setTeeth(+$('teeth').value);
+$('fewer').onclick = () => setTeeth(rig.frame.n - rig.frame.k);
+$('more').onclick = () => setTeeth(rig.frame.n + rig.frame.k);
 for (const b of $$('[data-side]')) b.onclick = () => choosePieces({ o: +b.dataset.side });
 for (const k of ['width', 'grip', 'brush']) $(k).oninput = () => { ui[k] = +$(k).value; scheduleSave(); };
 $('undo').onclick = undo;
@@ -777,7 +811,7 @@ $('order').onchange = () => { order = +$('order').value; selection = []; updateF
 $('clear').onclick = () => { selection = []; updateFill(); invalidate(); };
 $('save').onclick = () => {
   finishAll();
-  picture(2400).toBlob((blob) => {
+  picture(2400, ui.lines).toBlob((blob) => {
     const a = el('a', { href: URL.createObjectURL(blob), download: 'spirograph.png' });
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
@@ -814,13 +848,16 @@ function showGallery() {
   $('galleryList').replaceChildren(...(items.length ? items : [el('li', { textContent: 'No saved drawings yet.' })]));
   if (!$('gallery').open) $('gallery').showModal();
 }
+$('new').onclick = () => {
+  finishAll();
+  if (!saveNow() && !confirm('The current drawing could not be saved. Start a new one and lose it?')) return;
+  const kept = doc.ops.length > 0;
+  openDoc(null, { ...ui, mode: 'draw', rig: null, lines: ui.lines === 'hidden' ? 'full' : ui.lines });
+  if (kept) toast('New drawing. The previous one is under Drawings.');
+};
 $('drawings').onclick = showGallery;
 $('closeGallery').onclick = () => $('gallery').close();
-$('new').onclick = () => {
-  $('gallery').close();
-  const { f, g, h, o, ink, width, grip } = ui;
-  openDoc(null, { f, g, h, o, ink, width, grip });
-};
+
 
 /* ---------- start-up ---------- */
 

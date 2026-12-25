@@ -97,32 +97,43 @@ export class Gear extends Shape {
   }
 }
 
-const circles = [24, 30, 36, 40, 45, 48, 52, 56, 60, 63, 72, 80, 84];
-export const GEARS = [
-  ...circles.map((n) => new Gear(`c${n}`, 'Wheel', n)),
-  new Gear('o30', 'Oval', 30, 2, 0.5),
-  new Gear('o40', 'Oval', 40, 2, 0.5),
-  new Gear('o56', 'Oval', 56, 2, 0.5),
-  new Gear('b48', 'Bar', 48, 2, 0.85),
-  new Gear('t27', 'Triangle', 27, 3, 0.8),
-  new Gear('t45', 'Triangle', 45, 3, 0.8),
-  new Gear('s28', 'Square', 28, 4, 0.8),
-  new Gear('s52', 'Square', 52, 4, 0.8),
-  new Gear('p50', 'Pentagon', 50, 5, 0.75),
+// Pieces are named by a shape letter and a tooth count, e.g. "c52" or "r96".
+export const FRAME_SHAPES = [
+  { key: 'r', name: 'Ring', k: 1, eps: 0 },
+  { key: 'o', name: 'Oval', k: 2, eps: 0.35 },
+  { key: 't', name: 'Triangle', k: 3, eps: 0.5 },
+  { key: 's', name: 'Square', k: 4, eps: 0.5 },
+  { key: 'h', name: 'Hexagon', k: 6, eps: 0.45 },
 ];
-
-export const FRAMES = [
-  new Shape('r96', 'Ring', 96),
-  new Shape('r105', 'Ring', 105),
-  new Shape('r72', 'Ring', 72),
-  new Shape('o120', 'Oval', 120, 2, 0.35),
-  new Shape('t120', 'Triangle', 120, 3, 0.5),
-  new Shape('s120', 'Square', 120, 4, 0.5),
-  new Shape('h120', 'Hexagon', 120, 6, 0.45),
+export const GEAR_SHAPES = [
+  { key: 'c', name: 'Wheel', k: 1, eps: 0 },
+  { key: 'o', name: 'Oval', k: 2, eps: 0.5 },
+  { key: 'b', name: 'Bar', k: 2, eps: 0.85 },
+  { key: 't', name: 'Triangle', k: 3, eps: 0.8 },
+  { key: 's', name: 'Square', k: 4, eps: 0.8 },
+  { key: 'p', name: 'Pentagon', k: 5, eps: 0.75 },
 ];
+export const FRAME_TEETH = [60, 150];
+export const MIN_GEAR = 12;
 
-export const gearById = (id) => GEARS.find((g) => g.id === id);
-export const frameById = (id) => FRAMES.find((f) => f.id === id);
+const lookup = (shapes, Piece) => {
+  const made = new Map();
+  return (id) => {
+    if (!made.has(id)) {
+      const { name, k, eps } = shapes.find((s) => s.key === id[0]);
+      made.set(id, new Piece(id, name, +id.slice(1), k, eps));
+    }
+    return made.get(id);
+  };
+};
+export const frameById = lookup(FRAME_SHAPES, Shape);
+export const gearById = lookup(GEAR_SHAPES, Gear);
+
+/** Nearest allowed tooth count: every side of a frame has the same whole number. */
+export function frameTeeth(shape, n) {
+  const [min, max] = FRAME_TEETH;
+  return Math.max(min, Math.min(Math.floor(max / shape.k), Math.round(n / shape.k)) * shape.k);
+}
 
 /**
  * Any convex gear rolls around the outside of a convex frame. Inside, it only
@@ -131,6 +142,18 @@ export const frameById = (id) => FRAMES.find((f) => f.id === id);
  */
 export const fits = (frame, gear, outside) =>
   outside || gear.rhoMax < frame.rhoMin * 0.995;
+
+/**
+ * Every tooth count with which a gear shape fits the frame. Outside there is no
+ * geometric limit, so gears stop at the size of the frame itself.
+ */
+export function gearCounts(frame, shape, outside) {
+  const counts = [];
+  for (let n = MIN_GEAR; n <= frame.n; n++) {
+    if (fits(frame, { rhoMax: (n / TAU) * (1 + shape.eps) }, outside)) counts.push(n);
+  }
+  return counts;
+}
 
 /** Teeth rolled before the curve closes on itself. */
 export const period = (frame, gear) => lcm(frame.n, gear.n);
